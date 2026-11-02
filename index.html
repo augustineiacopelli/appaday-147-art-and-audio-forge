@@ -535,6 +535,21 @@ SESSION 8 / PHASE 8 (2026-10-02, Opus): COVERAGE AND EXPORT. COMPLETE. DAY 147 F
     read it. Amounts start at 0 where the generator allows it (legLen, neck, hunch, beak, tail). Engines are unchanged.
   Tests: phases 0 to 6 and 8 pass as before; phase 7 fails at the same line (123) with and without this change.
 === END SESSION 9 ===
+=== SESSION 10 (2026-11-01): custom effects ===
+  Problem: every efx_ record belonged to a Charter element and only Quick Build could make one, so an Ice or Lightning
+    look for the Frost and Spark Seed spells (Water and Air subtypes) could only come from changing all of Water or Air.
+  Fix: Motion, Effects has a New effect button. A custom effect is an efx_ record with subject role effect:<slug>, origin
+    user, seeded from the first effect's colors and particle. ART.palette.addEffect, removeEffect, effectUsers,
+    isElementEffect, and findEffectByName own it. Quick Build, coverage, and the element fallback only look at element
+    subjects, so custom effects are never generated, refitted, or required; a master regenerate remaps them like any
+    edited effect. The ability animation Effect list already listed every efx_ record, and the engines already resolve
+    impact.fx by ID, so engines are unchanged. Custom effects can be deleted from their drawer; animations that used one
+    fall back to their element effect. The Palette tab lists them with a custom chip and a tint swatch in place of the
+    Charter color. The Claude effect drafter stays on element effects only.
+  Tests: phases 0 to 6 and 8 pass; phase 7 fails at line 123 with and without this change. A scripted check against the
+    live Lantern and the Storm bundle passed 17 of 17 (UI create, duplicate guard, dropdown, validation, Quick Build
+    untouched, engine playback, delete fallback, Palette tab row, no page errors).
+=== END SESSION 10 ===
 DECISIONS (2026-10-01, accepted by Stino before Phase 1):
   Slot map: local palettes use 16 slots. 0 transparent, 1 outline, 2 to 4 skin, 5 to 7 hair, 8 to 10 cloth A,
     11 to 13 cloth B, 14 and 15 a two step metal ramp. Accent is a colorway alias pointing at cloth B or metal.
@@ -8637,6 +8652,45 @@ var ENGINE_AUDIO = (function () {
   P.SHAPES = SHAPES;
   P.SCREENS = ['none', 'wave', 'shake', 'darken'];
 
+  // ---------------------------------------------------------------- freestanding effects
+  // An effect that belongs to no element (Ice, Lightning) is an efx_ record with subject role effect:<slug>. Quick Build,
+  // coverage, and the element fallback only look at element subjects, so these are never generated, refreshed, or
+  // required; an ability animation reaches one only through its impact.fx, which the engines already resolve by ID.
+  P.isElementEffect = function (r) { return !!(r && r.subject && r.subject.kind === 'element'); };
+  P.effectSlug = function (name) { return U.slug(String(name || '').replace(/\s+effect\s*$/i, '')); };
+  P.findEffectByName = function (name, b) {
+    var k = P.effectSlug(name);
+    return k ? P.effects(b).filter(function (r) { return P.effectSlug(r.name) === k || (r.subject && r.subject.ref === 'effect:' + k); })[0] || null : null;
+  };
+  P.addEffect = function (name, b, from) {
+    b = b || cur();
+    var label = String(name || '').trim(), k = P.effectSlug(label);
+    if (!k) throw new Error('An effect needs a name.');
+    if (P.findEffectByName(label, b)) throw new Error('An effect with that name already exists.');
+    var src = from ? ART.records.get(from, b) : null, nu = P.entries(b), last = Math.max(0, nu.length - 1);
+    var full = /\s+effect\s*$/i.test(label) ? label : label + ' effect';
+    var r = ART.envelope('efx_', full, { kind: 'role', ref: 'effect:' + k }, 'user', H('efx|role|' + k), {
+      palette: src && Array.isArray(src.palette) ? src.palette.slice() : [Math.min(2, last), Math.min(3, last), Math.min(4, last), last],
+      flash: src && typeof src.flash === 'number' ? src.flash : last,
+      tint: src && typeof src.tint === 'number' ? src.tint : Math.min(3, last),
+      particle: src && U.isObj(src.particle) ? U.clone(src.particle) : { shape: 'spark', count: 12, life: 420, gravity: 0, spread: 1, speed: 1 },
+      screen: src && src.screen ? src.screen : 'none'
+    });
+    ART.records.put(r, b);
+    return r;
+  };
+  // Removes a freestanding effect and points every ability animation that used it back at its element's effect.
+  P.removeEffect = function (id, b) {
+    b = b || cur();
+    var r = ART.records.get(id, b);
+    if (!r || P.isElementEffect(r)) return -1;
+    var n = 0;
+    ART.records.list('anm_', b).forEach(function (a) { if (a.impact && a.impact.fx === id) { a.impact.fx = null; n++; } });
+    ART.records.del(id, b);
+    return n;
+  };
+  P.effectUsers = function (id, b) { return ART.records.list('anm_', b || cur()).filter(function (a) { return a.impact && a.impact.fx === id; }); };
+
   // Which records use each master index (for the editor and for safe edits).
   P.usage = function (b) {
     b = b || cur();
@@ -9049,7 +9103,7 @@ var ENGINE_AUDIO = (function () {
     var b = cur(), entries = P.entries(b), fx = P.effects(b);
     var els = (b.charter.ruleset && b.charter.ruleset.elements) || [];
     var intro = el('section', 'panel');
-    intro.innerHTML = '<h3 class="section-h">Element palettes</h3><p class="muted">Four steps per element (dark, base, light, hot), plus a flash and a tint, fitted from the Charter\'s element color. Particle shape and screen behavior give each element its identity even when the palette cannot.</p>' +
+    intro.innerHTML = '<h3 class="section-h">Element palettes</h3><p class="muted">Four steps per element (dark, base, light, hot), plus a flash and a tint, fitted from the Charter\'s element color. Particle shape and screen behavior give each element its identity even when the palette cannot. Custom effects, added on the Motion tab, are listed here too and are never refitted.</p>' +
       (entries.length <= 2 ? '<p class="msg msg-warning">At two colors every element palette is identical. Shape and screen carry the difference.</p>' : '');
     host.appendChild(intro);
     if (!fx.length) { intro.appendChild(el('div', 'empty-line', els.length ? 'No element palettes yet. Run Quick Build.' : 'The Charter defines no elements.')); return; }
@@ -9057,10 +9111,11 @@ var ENGINE_AUDIO = (function () {
     fx.forEach(function (r) {
       var e = els.filter(function (x) { return x.key === (r.subject || {}).ref; })[0];
       var row = rowFor(r);
-      var dot = el('span', 'a7-big a7-big-s'); dot.style.background = (e && e.color) || '#888'; dot.setAttribute('role', 'img'); dot.setAttribute('aria-label', 'Charter color ' + ((e && e.color) || 'none'));
+      var custom = !P.isElementEffect(r);
+      var dot = el('span', 'a7-big a7-big-s'); dot.style.background = custom ? (entries[r.tint] || '#888') : (e && e.color) || '#888'; dot.setAttribute('role', 'img'); dot.setAttribute('aria-label', custom ? 'Custom effect, tint ' + (entries[r.tint] || 'none') : 'Charter color ' + ((e && e.color) || 'none'));
       row.appendChild(dot);
       var mid = el('div', 'a7-grow');
-      mid.innerHTML = '<div class="a7-name"><strong>' + esc(r.name) + '</strong> ' + originChip(r) + '</div>';
+      mid.innerHTML = '<div class="a7-name"><strong>' + esc(r.name) + '</strong> ' + originChip(r) + (custom ? ' ' + chip('custom', 'accent') : '') + '</div>';
       var sw = el('div', 'a7-steps');
       function slotBtn(label, get, set) {
         var idx = get();
@@ -11516,16 +11571,20 @@ var ENGINE_AUDIO = (function () {
   function viewEffects(host, repaint) {
     var b = cur(), fx = P.effects(b);
     var intro = el('section', 'panel');
-    intro.innerHTML = '<h3 class="section-h">Element effects</h3><p class="muted">Each element bursts in its own particle shape and moves the screen its own way, so elements stay distinct even in a two color palette. Colors come from the element palette on the Palette tab.</p>';
+    intro.innerHTML = '<h3 class="section-h">Effects</h3><p class="muted">Each element bursts in its own particle shape and moves the screen its own way, so elements stay distinct even in a two color palette. A custom effect belongs to no element (Ice, Lightning) and is picked by name in an ability animation\'s Effect list. Colors come from the Palette tab.</p>';
     host.appendChild(intro);
     if (!fx.length) { needMaster(host); return; }
+    var irow = el('div', 'btn-row');
+    irow.appendChild(W.button('New effect', 'spark', '', function () { newEffect(repaint); }));
+    intro.appendChild(irow);
     var p = el('section', 'panel');
     fx.forEach(function (r) {
       var row = rowFor(r);
       row.appendChild(effectStage(b, r, r.name + ' preview'));
       var pt = r.particle || {};
       var mid = el('div', 'a7-grow');
-      mid.innerHTML = '<div class="a7-name"><strong>' + esc(r.name) + '</strong> ' + W.origin(r) + '</div><div class="muted a7-small">' + esc((pt.shape || 'spark') + ', ' + (pt.count || 12) + ' particles, screen ' + (r.screen || 'none')) + '</div>';
+      var custom = !P.isElementEffect(r), users = custom ? P.effectUsers(r.id, b).length : 0;
+      mid.innerHTML = '<div class="a7-name"><strong>' + esc(r.name) + '</strong> ' + W.origin(r) + (custom ? ' ' + W.chip('custom', 'accent') : '') + '</div><div class="muted a7-small">' + esc((pt.shape || 'spark') + ', ' + (pt.count || 12) + ' particles, screen ' + (r.screen || 'none') + (custom ? ', used by ' + users + ' animation' + (users === 1 ? '' : 's') : '')) + '</div>';
       row.appendChild(mid);
       var acts = el('div', 'a7-acts');
       acts.appendChild(W.button('Edit', 'edit', '', function () { openEffect(r.id, repaint); }));
@@ -11559,11 +11618,32 @@ var ENGINE_AUDIO = (function () {
           body.appendChild(c2);
           var frow = el('div', 'btn-row');
           frow.appendChild(W.button('Edit colors on the Palette tab', 'chart', 'btn-ghost', function () { h.close(); Kit.jump(r.id); }));
-          if (ART.ai) frow.appendChild(ART.ai.button('effect', r.id, function () { paint(); if (repaintList) repaintList(); }));
+          if (ART.ai && P.isElementEffect(r)) frow.appendChild(ART.ai.button('effect', r.id, function () { paint(); if (repaintList) repaintList(); }));
+          if (!P.isElementEffect(r)) frow.appendChild(W.button('Delete', 'x', 'btn-ghost', function () {
+            var n = P.effectUsers(r.id).length;
+            Kit.ui.confirm({ title: 'Delete ' + r.name + '?', message: n ? n + ' ability animation' + (n === 1 ? ' uses' : 's use') + ' it and will fall back to the element effect.' : 'No ability animation uses it.', okLabel: 'Delete', danger: true }).then(function (ok) {
+              if (!ok) return;
+              P.removeEffect(r.id); touch('fx-delete'); h.close(); if (repaintList) repaintList();
+            });
+          }));
           body.appendChild(frow);
         }
         paint();
       }
+    });
+  }
+  function newEffect(repaint) {
+    var fx = P.effects(cur());
+    Kit.ui.prompt({ title: 'New effect', label: 'Effect name', value: '', placeholder: 'for example Ice', validate: function (v) {
+      if (!P.effectSlug(v)) return 'Enter a name.';
+      if (P.findEffectByName(v, cur())) return 'An effect with that name already exists.';
+      return null;
+    } }).then(function (v) {
+      if (!v) return;
+      var r = P.addEffect(v, cur(), fx.length ? fx[0].id : null);
+      touch('fx-add'); repaint();
+      Kit.ui.toast('Added ' + r.name + '. Set its colors on the Palette tab.', 'ok');
+      openEffect(r.id, repaint);
     });
   }
 

@@ -534,6 +534,21 @@ SESSION 8 / PHASE 8 (2026-10-02, Opus): COVERAGE AND EXPORT. COMPLETE. DAY 147 F
     read it. Amounts start at 0 where the generator allows it (legLen, neck, hunch, beak, tail). Engines are unchanged.
   Tests: phases 0 to 6 and 8 pass as before; phase 7 fails at the same line (123) with and without this change.
 === END SESSION 9 ===
+=== SESSION 10 (2026-11-01): custom effects ===
+  Problem: every efx_ record belonged to a Charter element and only Quick Build could make one, so an Ice or Lightning
+    look for the Frost and Spark Seed spells (Water and Air subtypes) could only come from changing all of Water or Air.
+  Fix: Motion, Effects has a New effect button. A custom effect is an efx_ record with subject role effect:<slug>, origin
+    user, seeded from the first effect's colors and particle. ART.palette.addEffect, removeEffect, effectUsers,
+    isElementEffect, and findEffectByName own it. Quick Build, coverage, and the element fallback only look at element
+    subjects, so custom effects are never generated, refitted, or required; a master regenerate remaps them like any
+    edited effect. The ability animation Effect list already listed every efx_ record, and the engines already resolve
+    impact.fx by ID, so engines are unchanged. Custom effects can be deleted from their drawer; animations that used one
+    fall back to their element effect. The Palette tab lists them with a custom chip and a tint swatch in place of the
+    Charter color. The Claude effect drafter stays on element effects only.
+  Tests: phases 0 to 6 and 8 pass; phase 7 fails at line 123 with and without this change. A scripted check against the
+    live Lantern and the Storm bundle passed 17 of 17 (UI create, duplicate guard, dropdown, validation, Quick Build
+    untouched, engine playback, delete fallback, Palette tab row, no page errors).
+=== END SESSION 10 ===
 DECISIONS (2026-10-01, accepted by Stino before Phase 1):
   Slot map: local palettes use 16 slots. 0 transparent, 1 outline, 2 to 4 skin, 5 to 7 hair, 8 to 10 cloth A,
     11 to 13 cloth B, 14 and 15 a two step metal ramp. Accent is a colorway alias pointing at cloth B or metal.
